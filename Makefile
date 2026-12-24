@@ -8,3 +8,5 @@ install:
 	mkdir -p ~/.config/mpv/scripts/
 	ln -snf $(PWD)/blacklist-mpv.lua ~/.config/mpv/scripts/
 	ln -snf $(PWD)/trash-mpv.lua ~/.config/mpv/scripts/
+	ln -snf $(PWD)/input.conf ~/.config/mpv/
+	ln -snf $(PWD)/mpv.conf ~/.config/mpv/
