@@ -1,0 +1,11 @@
+#!/bin/sh -ex
+
+while [ $# -gt 0 ]; do
+	input="$1"
+	base="${1%.*}"
+	suffix="${1##*.}"
+	smaller="${base}-smaller.${suffix}"
+
+	ffmpeg -i "$input" -crf 20 -write_tmcd 0 -dn -acodec copy "$smaller"
+	shift
+done

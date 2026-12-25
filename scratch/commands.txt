@@ -1,0 +1,18 @@
+ffmpeg -pattern_type glob -framerate 25 -i '*.JPG' -crf 20 ../output.mp4
+
+ffmpeg -framerate 25 -pattern_type glob -i '*.JPG' -crf 20 -vf scale=1920:1080 /opt/video/Saas-Fee/drive-back.mp4
+
+ffmpeg -ss 00:00:03 -t 00:00:08 -i movie.mp4 -acodec copy -vcodec copy -async 1 output.mp4
+
+ffmpeg -ss 00:00:46 -t 00:02:27 -i GOPR2041.MP4 -an -vcodec copy -async 1 output.mp4
+
+ffmpeg -i 'Alan Walker - Spectre-p7nIEJ1vpFM.f251.webm' Alan_Walker_Spectre.wav
+
+ffmpeg -i slow.mp4 -filter:v "setpts=0.1*PTS" output.mp4
+
+ffmpeg -y -r 25 -i input.mp4 output.mp4
+
+set input_file=GOPR2665
+ffmpeg -i %input_file%.MP4 -vf vidstabdetect=shakiness=10:accuracy=15 -f null -
+ffmpeg -i %input_file%.MP4 -vf vidstabtransform=zoom=5:smoothing=30 -vcodec libx264 -preset slow -tune film -crf 20 -an %input_file%_stabilized.MP4
+del transforms.trf
