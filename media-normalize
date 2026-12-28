@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+
+rdfind -makehardlinks true "$@"
