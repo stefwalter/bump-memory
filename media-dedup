@@ -54,8 +54,28 @@ def folder_mtimes(paths):
                 result[directory] = 0
     return result
 
-def newest_folder(paths, mtimes):
-    return max(paths, key=lambda path: (mtimes.get(os.path.dirname(path), 0), path))
+def digits(text, size):
+    return len(text) == size and text.isdigit()
+
+def date_rank(directory):
+    # "YYYY-MM-DD description", "YYYY-MM description", or "YYYY description"
+    stamp = os.path.basename(directory).partition(" ")[0]
+    if "-00" in stamp:
+        return 0
+    parts = stamp.split("-")
+    if len(parts) == 3 and digits(parts[0], 4) and digits(parts[1], 2) and digits(parts[2], 2):
+        return 4
+    if len(parts) == 2 and digits(parts[0], 4) and digits(parts[1], 2):
+        return 3
+    if len(parts) == 1 and digits(parts[0], 4):
+        return 2
+    return 1
+
+def preferred_folder(paths, mtimes):
+    def key(path):
+        directory = os.path.dirname(path)
+        return (date_rank(directory), mtimes.get(directory, 0), path)
+    return max(paths, key=key)
 
 def touch(directory, dry_run):
     if dry_run:
@@ -74,16 +94,16 @@ def process(directory, dry_run):
         others = [path for path in paths if not in_trash(path)]
         if trash:
             for path in others:
-                sys.stderr.write("Remove {0} because {1}\n".format(path, trash[0]))
+                sys.stderr.write("Remove {0} because {1}\n".format(path, os.path.dirname(trash[0])))
                 remove(path, dry_run)
             paths = trash
         if len(paths) < 2:
             continue
-        keep = newest_folder(paths, mtimes)
+        keep = preferred_folder(paths, mtimes)
         for path in paths:
             if path == keep:
                 continue
-            sys.stderr.write("Remove {0} because newer {1}\n".format(path, keep))
+            sys.stderr.write("Remove {0} because {1}\n".format(path, os.path.dirname(keep)))
             remove(path, dry_run)
         touch(os.path.dirname(keep), dry_run)
 
