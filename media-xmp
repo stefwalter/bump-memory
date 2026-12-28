@@ -65,6 +65,9 @@ def is_media(name):
     ext = os.path.splitext(name)[1].lower()
     return ext in MEDIA_EXTS
 
+def is_empty_sidecar(path):
+    media, ext = os.path.splitext(path)
+    return ext.lower() == ".xmp" and not os.path.exists(media)
 
 def parse_exif_date(value):
     text = str(value).strip()
@@ -113,31 +116,36 @@ def xmp_document(description, create_date):
     return XMP_TEMPLATE.format(body=body)
 
 
-def write_sidecar(path, description, folder_date):
+def write_sidecar(path, sidecar, description, folder_date):
     media_date = exif_date(path)
     create_date = None if media_date == folder_date else folder_date
-    sidecar = path + ".xmp"
     content = xmp_document(description, create_date)
     with open(sidecar, "w", encoding="utf-8") as fh:
         fh.write(content)
-    return sidecar, media_date, create_date
+    return media_date, create_date
 
 
 def process(root):
     written = 0
     for directory, unused, names in os.walk(root):
         parsed = parse_folder_name(os.path.basename(directory.strip("/")))
-        print(parsed, directory)
         if not parsed:
             continue
         folder_date, description = parsed
         for name in sorted(names):
-            if not is_media(name):
-                continue
             path = os.path.join(directory, name)
             if not os.path.isfile(path):
                 continue
-            sidecar, media_date, create_date = write_sidecar(path, description, folder_date)
+            elif is_empty_sidecar(path):
+                sys.stderr.write("Empty sidecar: {0}\n".format(path))
+                os.unlink(path)
+                continue
+            elif not is_media(name):
+                continue
+            sidecar = path + ".xmp"
+            if os.path.exists(sidecar):
+                continue
+            media_date, create_date = write_sidecar(path, sidecar, description, folder_date)
             written += 1
             if create_date:
                 reason = "missing" if media_date is None else "mismatch {0}".format(media_date.isoformat())
@@ -160,7 +168,7 @@ def main(argv):
 
     logging.getLogger("exifread").setLevel(logging.ERROR)
     written = process(opts.root)
-    sys.stderr.write("Wrote {0} XMP file(s)\n".format(written))
+    # sys.stderr.write("Wrote {0} XMP file(s)\n".format(written))
     return 0
 
 
