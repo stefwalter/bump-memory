@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+
+"""Create XMP sidecar files from dated photo/video folder names."""
+
+import argparse
+import datetime
+import logging
+import os
+import sys
+import xml.sax.saxutils
+
+import exifread
+
+FOLDER_RE_HELP = "<YYYY>-<mm>-<dd> <description>"
+
+IMAGE_EXTS = {
+    ".jpg", ".jpeg", ".jpe", ".jfif",
+    ".png", ".gif", ".tif", ".tiff",
+    ".webp", ".heic", ".heif", ".avif", ".jxl",
+    ".bmp", ".dng", ".cr2", ".nef", ".arw", ".orf", ".rw2",
+}
+VIDEO_EXTS = {
+    ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm",
+    ".mpg", ".mpeg", ".3gp", ".3g2", ".mts", ".m2ts", ".wmv",
+}
+MEDIA_EXTS = IMAGE_EXTS | VIDEO_EXTS
+
+DATE_TAGS = (
+    "EXIF DateTimeOriginal",
+    "EXIF DateTimeDigitized",
+    "Image DateTime",
+)
+
+XMP_TEMPLATE = """\
+<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/">
+{body}  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
+"""
+
+
+def parse_folder_name(name):
+    stamp, sep, description = name.partition(" ")
+    if not stamp:
+        return None
+    stamp += "0000-00-00"[len(stamp):]
+    stamp = stamp.replace("-00", "-01")
+    try:
+        date = datetime.datetime.strptime(stamp, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    if date.isoformat() != stamp:
+        return None
+    return date, description
+
+
+def is_media(name):
+    ext = os.path.splitext(name)[1].lower()
+    return ext in MEDIA_EXTS
+
+
+def parse_exif_date(value):
+    text = str(value).strip()
+    if not text or text.startswith("0000"):
+        return None
+    for fmt in ("%Y:%m:%d %H:%M:%S", "%Y-%m-%d %H:%M:%S",
+                "%Y.%m.%d %H:%M:%S", "%Y:%m:%d", "%Y-%m-%d"):
+        try:
+            return datetime.datetime.strptime(text[:19] if len(text) >= 19 else text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def exif_date(path):
+    try:
+        with open(path, "rb") as fh:
+            tags = exifread.process_file(fh, details=False)
+    except Exception:
+        return None
+    for key in DATE_TAGS:
+        tag = tags.get(key)
+        if not tag:
+            continue
+        date = parse_exif_date(getattr(tag, "printable", tag))
+        if date:
+            return date
+    return None
+
+
+def xml_escape(text):
+    return xml.sax.saxutils.escape(text)
+
+
+def xmp_document(description, create_date):
+    lines = [
+        "   <dc:description>",
+        "    <rdf:Alt>",
+        '     <rdf:li xml:lang="x-default">{0}</rdf:li>'.format(xml_escape(description)),
+        "    </rdf:Alt>",
+        "   </dc:description>",
+    ]
+    if create_date:
+        lines.insert(0, "   <xmp:CreateDate>{0}</xmp:CreateDate>".format(create_date.isoformat()))
+    body = "\n".join(lines) + "\n"
+    return XMP_TEMPLATE.format(body=body)
+
+
+def write_sidecar(path, description, folder_date):
+    media_date = exif_date(path)
+    create_date = None if media_date == folder_date else folder_date
+    sidecar = path + ".xmp"
+    content = xmp_document(description, create_date)
+    with open(sidecar, "w", encoding="utf-8") as fh:
+        fh.write(content)
+    return sidecar, media_date, create_date
+
+
+def process(root):
+    written = 0
+    for directory, unused, names in os.walk(root):
+        parsed = parse_folder_name(os.path.basename(directory.strip("/")))
+        print(parsed, directory)
+        if not parsed:
+            continue
+        folder_date, description = parsed
+        for name in sorted(names):
+            if not is_media(name):
+                continue
+            path = os.path.join(directory, name)
+            if not os.path.isfile(path):
+                continue
+            sidecar, media_date, create_date = write_sidecar(path, description, folder_date)
+            written += 1
+            if create_date:
+                reason = "missing" if media_date is None else "mismatch {0}".format(media_date.isoformat())
+                sys.stderr.write("{0}: description, CreateDate ({1})\n".format(sidecar, reason))
+            else:
+                sys.stderr.write("{0}: description\n".format(sidecar))
+    return written
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        description="Create .xmp sidecars for images and videos in folders named {0}".format(FOLDER_RE_HELP)
+    )
+    parser.add_argument("root", help="Parent folder to walk recursively")
+    opts = parser.parse_args(argv[1:])
+
+    if not os.path.isdir(opts.root):
+        sys.stderr.write("Not a directory: {0}\n".format(opts.root))
+        return 2
+
+    logging.getLogger("exifread").setLevel(logging.ERROR)
+    written = process(opts.root)
+    sys.stderr.write("Wrote {0} XMP file(s)\n".format(written))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
