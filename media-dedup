@@ -4,6 +4,7 @@ import argparse
 import os
 import subprocess
 import sys
+import time
 
 def linked_files(directory):
     result = subprocess.run(
@@ -42,24 +43,52 @@ def remove(path, dry_run):
 
     os.unlink(path)
 
+def folder_mtimes(paths):
+    result = { }
+    for path in paths:
+        directory = os.path.dirname(path)
+        if directory not in result:
+            try:
+                result[directory] = os.path.getmtime(directory)
+            except OSError:
+                result[directory] = 0
+    return result
+
+def newest_folder(paths, mtimes):
+    return max(paths, key=lambda path: (mtimes.get(os.path.dirname(path), 0), path))
+
+def touch(directory, dry_run):
+    if dry_run:
+        return
+    stamp = time.time() + 1
+    os.utime(directory, (stamp, stamp))
+
 def process(directory, dry_run):
-    for paths in groups(linked_files(directory)).values():
+    found = linked_files(directory)
+    mtimes = folder_mtimes(found)
+    for paths in groups(found).values():
         # This happens if a hardlink is outside the scanned tree
         if len(paths) == 1:
             continue
         trash = [path for path in paths if in_trash(path)]
         others = [path for path in paths if not in_trash(path)]
-        if not trash:
-            # if dry_run:
-            #    sys.stderr.write("Ignoring: {0}\n".format(" -> ".join(paths)))
-            # Later steps will remove other duplicates
+        if trash:
+            for path in others:
+                sys.stderr.write("Remove {0} because {1}\n".format(path, trash[0]))
+                remove(path, dry_run)
+            paths = trash
+        if len(paths) < 2:
             continue
-        for path in others:
-            sys.stderr.write("Remove {0} because {1}\n".format(path, trash[0]))
+        keep = newest_folder(paths, mtimes)
+        for path in paths:
+            if path == keep:
+                continue
+            sys.stderr.write("Remove {0} because newer {1}\n".format(path, keep))
             remove(path, dry_run)
+        touch(os.path.dirname(keep), dry_run)
 
 def main(argv):
-    parser = argparse.ArgumentParser(description='Remove hardlinked duplicates already in trash')
+    parser = argparse.ArgumentParser(description='Remove hardlinked duplicates')
     parser.add_argument('directory', help="The directory to scan")
     parser.add_argument('-n', '--dry-run', action='store_true', help="Show what would be done")
     opts = parser.parse_args()
