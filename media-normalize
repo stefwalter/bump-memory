@@ -2,3 +2,5 @@
 set -e
 
 rdfind -makehardlinks true "$@"
+# media-dedup "$@"
+# find . -type d -empty -delete
