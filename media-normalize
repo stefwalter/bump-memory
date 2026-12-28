@@ -1,6 +1,25 @@
 #!/bin/sh
-set -e
+set -ex
 
-rdfind -makehardlinks true "$@"
-# media-dedup "$@"
-# find . -type d -empty -delete
+if [ ! -d "$1/trash/" ]; then
+	echo "media-normalize: invalid base directory: $1" 1>&2
+	exit 2
+fi
+
+rdfind -makehardlinks true "$1"
+find "$1" -name trash -type d -prune -o \( -type f -name ".trashed*" -o -type f -name "-*" \) -print0 | xargs -r0 ln -vft "$1/trash/"
+media-dedup "$1"
+
+# In case we pruned completely above
+find . -type d -empty -delete
+
+# Hide all the unwanted display files from immich
+find . \( -iname '*nude*' -o -iname '*naked*' -o -iname '*attack*' -o -iname 'trash' -o -iname 'dup' \) -print0 | xargs -r0 chmod g-rwx 
+
+# Generate XMP data nicely only for year directories
+for dir in $1/????; do
+    media-xmp "$dir"
+done
+
+# So we can again hardlink all the xmp files
+rdfind -makehardlinks true "$1"

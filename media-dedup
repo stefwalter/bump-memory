@@ -31,7 +31,6 @@ def groups(paths):
     return result
 
 def remove(path, dry_run):
-    sys.stderr.write("Remove: {0}\n".format(path))
     if dry_run:
         return
 
@@ -51,11 +50,12 @@ def process(directory, dry_run):
         trash = [path for path in paths if in_trash(path)]
         others = [path for path in paths if not in_trash(path)]
         if not trash:
-            if dry_run:
-                sys.stderr.write("Ignoring: {0}\n".format(" -> ".join(paths)))
+            # if dry_run:
+            #    sys.stderr.write("Ignoring: {0}\n".format(" -> ".join(paths)))
             # Later steps will remove other duplicates
             continue
         for path in others:
+            sys.stderr.write("Remove {0} because {1}\n".format(path, trash[0]))
             remove(path, dry_run)
 
 def main(argv):
